@@ -139,7 +139,11 @@ capabilities:
               for B in main master; do
                 GIT_TERMINAL_PROMPT=0 $TMO git -C "$DIR" fetch --quiet --no-tags \
                   origin "+refs/heads/$B:refs/remotes/origin/$B" 2>/dev/null || continue
-                if git -C "$DIR" show "refs/remotes/origin/$B:uv.lock" > "$TMP/uv.lock" 2>/dev/null; then
+                # "./uv.lock" resolves RELATIVE TO $DIR inside the repo, so a
+                # nested project in a monorepo reads its own lock at that ref,
+                # not the repo-root one. ($WORKSPACE_DIR itself being the repo
+                # root is the depth-1 case and works identically.)
+                if git -C "$DIR" show "refs/remotes/origin/$B:./uv.lock" > "$TMP/uv.lock" 2>/dev/null; then
                   BASE="$B"
                   break
                 fi
