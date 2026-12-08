@@ -6,11 +6,11 @@ and more, and it can also provision Python interpreters for you.
 
 ## IMPORTANT: installs are install-phase only — do NOT sync at runtime
 
-This sandbox gates egress by phase. The PyPI install domains (`pypi.org` and
-`files.pythonhosted.org`) are open **only during the install phase**, while the
-kit's create-time hook runs, and are **blocked for the entire session**. GitHub
-(`github.com`, `objects.githubusercontent.com`) stays open at runtime for git
-operations.
+This sandbox gates egress by phase. The package install domains (`pypi.org`,
+`files.pythonhosted.org`, and the GitHub hosts serving Python builds) are open
+**only during the install phase**, while the kit's create-time hook runs, and
+are **blocked for the entire session**. This kit grants the running agent no
+network egress of its own, so nothing uv does can reach a package index.
 
 At create time, a hook scans every `uv.lock` under `$WORKSPACE_DIR` and runs
 `uv sync --frozen` for each project, strictly from the lock as it exists on
@@ -25,8 +25,8 @@ network errors:
   from PyPI at run time.
 - Do NOT run `uv python install` — provision interpreters in the lockfile
   (`[tool.uv]` / `requires-python`) so the create-time sync fetches them.
-- Plain `python`, `pip`, `poetry install`, `pipenv install`, etc. are blocked
-  by the same policy.
+- Plain `pip install`, `poetry install`, `pipenv install`, etc. are blocked by
+  the same policy.
 
 Instead, run with what is already installed:
 
@@ -63,17 +63,6 @@ uv pip list                   # what is in the current environment
 uv python list                # interpreters already present
 ```
 
-## git (allowed at runtime)
-
-GitHub egress stays open, so git operations work normally — including the
-`git fetch` that `uv run` never needs but you may:
-
-```sh
-git fetch origin
-git pull --ff-only
-git push
-```
-
 ## Notes
 
 - The kit ships the fully static musl builds of uv/uvx, so it runs on any base
@@ -81,3 +70,6 @@ git push
 - uv caches downloads under `$XDG_CACHE_HOME` / `~/.cache/uv`. The create-time
   sync populates it; at runtime that cache is read-only in practice since the
   install domains are closed.
+- Runtime egress beyond the sandbox's own configuration is out of this kit's
+  scope: if your session needs network access (a git remote, an API), that is
+  configured on the workload or by the user, not by this kit.

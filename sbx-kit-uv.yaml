@@ -8,9 +8,9 @@ description: >-
   an extremely fast Python package and project manager. It ships the static
   musl binaries in /usr/local/bin, pre-installs each workspace project's
   locked dependencies at create from the uv.lock pinned on origin/main (or
-  origin/master), restricts the PyPI install domains to that install phase
-  only, keeps GitHub open at runtime for git, and runs `uv --version` on
-  startup as a health check.
+  origin/master), confines the package install domains to that install phase
+  only (granting the running agent no egress of its own), and runs
+  `uv --version` on startup as a health check.
 sourceUrl: https://github.com/astral-sh/uv
 licenses: [Apache-2.0, MIT]
 
@@ -67,15 +67,11 @@ capabilities:
           # to the GitHub asset CDN.
           - github.com
           - objects.githubusercontent.com
-      # The agent's steady state. PyPI is deliberately ABSENT here — installs
-      # happen once at create from the pinned origin lock, and egress not
-      # matched by an allow entry is refused. GitHub stays open because the
-      # agent needs git operations (fetch, pull, push) during the session.
-      # Drop both GitHub hosts too if the composed set grants them elsewhere.
-      runtime:
-        allow:
-          - github.com
-          - objects.githubusercontent.com
+      # No `runtime` block AT ALL: an absent phase grants nothing, which is
+      # exactly the point — this kit gives the running agent no egress of its
+      # own. Installs happened once at create from the pinned origin lock.
+      # Anything the agent needs at runtime (git remotes, an API under test)
+      # belongs to the workload kit or to the user's own policy, not here.
 
   # `uv --version` on startup as a health check, plus an install-phase hook
   # that pre-seeds each project's dependencies. The hook environment is

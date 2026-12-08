@@ -34,10 +34,11 @@ it onto any agent: claude, codex, copilot, opencode, or a plain shell.
   a possibly-tampered local lock. It skips gracefully, and never fails sandbox
   creation, when there is no workspace, no `uv.lock`, no git repo, no `origin`,
   the fetch fails, or `uv sync` fails.
-- **Phase-scoped network policy**: the PyPI install domains are open only
+- **Phase-scoped network policy**: the package install domains are open only
   during that install phase and blocked for the whole session, so the agent
-  cannot resolve or download packages at runtime. GitHub stays open at runtime
-  because the agent needs git operations.
+  cannot resolve or download packages at runtime. The kit declares **no**
+  `runtime` allow list at all — runtime egress (git remotes, APIs, etc.) is
+  left to the workload kit or the user's own policy.
 - Runs `uv --version` on startup as a health check.
 
 ## Requirements
@@ -113,14 +114,18 @@ applies to both.
 |---|---|---|---|
 | `pypi.org` | allowed | **blocked** | PyPI Simple/JSON index — only the create-time `uv sync` resolves against it |
 | `files.pythonhosted.org` | allowed | **blocked** | PyPI CDN serving wheels and sdists — only the create-time sync downloads from it |
-| `github.com` | allowed | allowed | `git fetch` of the trusted `uv.lock` at create; git operations (fetch/pull/push) for the agent at runtime |
-| `objects.githubusercontent.com` | allowed | allowed | GitHub release asset CDN — `uv python install` standalone Python builds, and git asset redirects |
+| `github.com` | allowed | **blocked** | `git fetch` of the trusted `uv.lock` at create; `uv python install` standalone Python builds |
+| `objects.githubusercontent.com` | allowed | **blocked** | GitHub release asset CDN for those downloads |
 
-Because the PyPI domains are absent from the runtime list, the running agent
-cannot `uv sync`, `uv add`, `uv pip install`, `uvx <uncached>` or otherwise
-download packages; it runs against the environment the install hook already
-built from the `uv.lock` pinned on `origin/main` (or `origin/master`). The
-`uv-context.md` shipped to the agent states this explicitly.
+There is **no `runtime` allow list**: an absent phase grants nothing, so this
+kit gives the running agent no egress of its own. Because the PyPI domains are
+absent from the runtime policy, the agent cannot `uv sync`, `uv add`,
+`uv pip install`, `uvx <uncached>` or otherwise download packages; it runs
+against the environment the install hook already built from the `uv.lock`
+pinned on `origin/main` (or `origin/master`). The `uv-context.md` shipped to
+the agent states this explicitly. Any runtime egress the session needs —
+including access to a git remote — is configured on the workload kit or by the
+user, not by this kit.
 
 The install-time hosts for uv itself (`astral.sh`, the uv release assets) are
 reached by `docker buildx build` when the kit image is built, not by the
