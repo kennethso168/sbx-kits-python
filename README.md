@@ -26,8 +26,18 @@ it onto any agent: claude, codex, copilot, opencode, or a plain shell.
 - Pins the version through a kit arg. `uvVersion` defaults to `0.12.19` and
   accepts a semver such as `0.12.0`. That one value drives the install, the
   `uv@<version>` provide, the published image version, and the tag.
-- Opens only the network egress that resolving and installing needs (PyPI, the
-  PyPI CDN, and the GitHub hosts uv fetches standalone Python builds from).
+- **Pre-installs locked dependencies at create, from the pinned origin.** An
+  `install` lifecycle hook runs once per sandbox (before the agent's
+  entrypoint, while the network policy's `install` phase is open): it finds
+  every `uv.lock` under `$WORKSPACE_DIR` and runs `uv sync --frozen` using the
+  lock as it exists on `origin/main` (falling back to `origin/master`) — never
+  a possibly-tampered local lock. It skips gracefully, and never fails sandbox
+  creation, when there is no workspace, no `uv.lock`, no git repo, no `origin`,
+  the fetch fails, or `uv sync` fails.
+- **Phase-scoped network policy**: the PyPI install domains are open only
+  during that install phase and blocked for the whole session, so the agent
+  cannot resolve or download packages at runtime. GitHub stays open at runtime
+  because the agent needs git operations.
 - Runs `uv --version` on startup as a health check.
 
 ## Requirements
@@ -66,10 +76,16 @@ Inside the sandbox:
 
 ```sh
 uv --version
-uv init myapp && cd myapp
-uv add requests
+
+# In a project that has a uv.lock on origin/main: the create-time hook has
+# already synced its .venv. Just run.
 uv run python -c "import requests; print(requests.__version__)"
+uv run pytest
 ```
+
+Package installs (`uv add`, `uv sync`, `uv pip install`) are blocked at
+runtime — the PyPI domains are only open during the create-time install phase.
+See [Network allowlist](#network-allowlist) and `uv-context.md`.
 
 ## Run it in the cloud
 
@@ -88,20 +104,27 @@ sbx --cloud run ajeetraina777/sbx-kit-shell --kit docker.io/ajeetraina777/sbx-ki
 
 ## Network allowlist
 
-The kit allows only these hosts at runtime, and each is exercised by resolving,
-installing, or provisioning a Python interpreter:
+Egress is phase-scoped. The `install` list is open only while the kit's
+create-time install hooks run and is **closed before the agent's entrypoint
+starts**; the `runtime` list is the agent's steady state. Deny-by-default
+applies to both.
 
-| Host | Why |
-|---|---|
-| `pypi.org` | PyPI Simple/JSON index that uv resolves against |
-| `files.pythonhosted.org` | PyPI CDN that serves wheels and sdists |
-| `github.com` | `uv python install` fetches standalone Python builds |
-| `objects.githubusercontent.com` | GitHub release asset CDN those downloads redirect to |
+| Host | Install phase | Runtime phase | Why |
+|---|---|---|---|
+| `pypi.org` | allowed | **blocked** | PyPI Simple/JSON index — only the create-time `uv sync` resolves against it |
+| `files.pythonhosted.org` | allowed | **blocked** | PyPI CDN serving wheels and sdists — only the create-time sync downloads from it |
+| `github.com` | allowed | allowed | `git fetch` of the trusted `uv.lock` at create; git operations (fetch/pull/push) for the agent at runtime |
+| `objects.githubusercontent.com` | allowed | allowed | GitHub release asset CDN — `uv python install` standalone Python builds, and git asset redirects |
 
-Drop the last two if you only install packages against a Python already on the
-base image. The install-time hosts (`astral.sh`, the uv release assets) are
-reached by `docker buildx build` when the kit image is built, not by the running
-sandbox, so they are not in the runtime policy.
+Because the PyPI domains are absent from the runtime list, the running agent
+cannot `uv sync`, `uv add`, `uv pip install`, `uvx <uncached>` or otherwise
+download packages; it runs against the environment the install hook already
+built from the `uv.lock` pinned on `origin/main` (or `origin/master`). The
+`uv-context.md` shipped to the agent states this explicitly.
+
+The install-time hosts for uv itself (`astral.sh`, the uv release assets) are
+reached by `docker buildx build` when the kit image is built, not by the
+sandbox, so they are in neither phase.
 
 ## How it is built
 
